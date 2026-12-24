@@ -39,6 +39,7 @@ image = { version = "0.25", features = ["png", "jpeg", "bmp"] }
 color_quant = "2.0"
 
 [target.'cfg(windows)'.dependencies]
+eframe = { version = "0.33", features = ["wgpu"] }
 winres = "0.1"
 
 [build-dependencies]
@@ -54,7 +55,7 @@ LegalCopyright = "Copyright https://github.com/scaletta © 2026"
 name = "PicoCover"
 identifier = "com.scaletta.picocover"
 version = "0.1.1"
-icon = ["assets/icon.png"]
+icon = ["assets/icon.png", "assets/icon.icns"]
 resources = ["assets/icon.png"]
 category = "Utilities"
 short_description = "Nintendo DS cover art downloader for Pico Launcher"

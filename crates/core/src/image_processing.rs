@@ -16,7 +16,7 @@ impl ImageProcessor {
     }
 
     /// Convert an image buffer to 8-bit indexed BMP format with optional padding
-    fn convert_to_8bpp_bmp(
+    pub(crate) fn convert_to_8bpp_bmp(
         img: &DynamicImage,
         resize_width: u32,
         resize_height: u32,
