@@ -39,8 +39,8 @@ impl ImageProcessor {
 
         // Create indexed image
         let mut indexed_data = Vec::new();
-        for chunk in rgba_bytes.chunks_exact(4) {
-            let idx = quantizer.index_of(&[chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for pixel in rgba_bytes.as_chunks::<4>().0 {
+            let idx = quantizer.index_of(pixel);
             indexed_data.push(idx as u8);
         }
 

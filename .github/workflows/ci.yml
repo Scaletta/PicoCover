@@ -68,7 +68,7 @@ jobs:
           cache-targets: true
 
       - name: Install wasm-bindgen-cli
-        run: cargo install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.126
 
       - name: Check WASM formatting
         run: cargo fmt -p pico-cover-wasm -- --check
