@@ -1,6 +1,6 @@
 [package]
 name = "pico-cover"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 authors = ["Scaletta"]
 license = "CC-BY-NC-4.0"
@@ -54,15 +54,15 @@ LegalCopyright = "Copyright https://github.com/scaletta © 2026"
 [package.metadata.bundle]
 name = "PicoCover"
 identifier = "com.scaletta.picocover"
-version = "0.1.1"
+version = "0.2.0"
 icon = ["assets/icon.png", "assets/icon.icns"]
 resources = ["assets/icon.png"]
 category = "Utilities"
 short_description = "Nintendo DS cover art downloader for Pico Launcher"
 long_description = "Automatically download and convert Nintendo DS cover art from GameTDB for Pico Launcher"
 copyright = "Copyright © 2026 Scaletta. Licensed under CC BY-NC 4.0"
-osx_url_schemes = ["com.scaletta.picocover"]
 
 [package.metadata.bundle.osx]
+url_schemes = ["com.scaletta.picocover"]
 frameworks = []
 minimum_system_version = "10.13"

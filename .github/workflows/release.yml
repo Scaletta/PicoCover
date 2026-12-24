@@ -60,7 +60,7 @@ jobs:
 
       - name: Install cargo-bundle
         if: matrix.os != 'windows-latest'
-        run: cargo install cargo-bundle
+        run: cargo install cargo-bundle --version 0.12.0 --locked
 
       - name: Build macOS/Linux (cargo bundle)
         if: matrix.os != 'windows-latest'
