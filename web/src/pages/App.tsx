@@ -58,7 +58,7 @@ export default function App() {
   const [dimensions] = useState({ width: 128, height: 96 })
   const [logs, setLogs] = useState<string[]>([])
   const [showLogs, setShowLogs] = useState(false)
-  const [options, setOptions] = useState<CoverOptions>({ includeGba: true, gbaIcons: false, regions: [] })
+  const [options, setOptions] = useState<CoverOptions>({ includeGba: true, regions: [] })
   const { includeGba } = options
 
   useEffect(() => {
@@ -328,7 +328,6 @@ export default function App() {
     let zip: JSZip | null = null
     let ndsDirHandle: FileSystemDirectoryHandle | null = null
     let gbaDirHandle: FileSystemDirectoryHandle | null = null
-    let gbaIconDirHandle: FileSystemDirectoryHandle | null = null
 
     if (isFallbackMode) {
       zip = new JSZip()
@@ -343,10 +342,6 @@ export default function App() {
         coversDir = await picoDir.getDirectoryHandle('covers', { create: true })
         ndsDirHandle = await coversDir.getDirectoryHandle('nds', { create: true })
         gbaDirHandle = await coversDir.getDirectoryHandle('gba', { create: true })
-        if (includeGba && options.gbaIcons) {
-          const iconsDir = await picoDir.getDirectoryHandle('icons', { create: true })
-          gbaIconDirHandle = await iconsDir.getDirectoryHandle('gba', { create: true })
-        }
       } catch (error) {
         addLog(`Error creating directories: ${error}`, 'error')
         setProcessing(false)
@@ -358,13 +353,9 @@ export default function App() {
     const processRom = async (rom: RomFile) => {
       const bmpFilename = rom.id ? `${rom.id}.bmp` : rom.name.replace(/\.(nds|gba)$/i, '.bmp')
       const coverDir = rom.type === 'nds' ? ndsDirHandle : gbaDirHandle
-      // The launcher finds these icons by game code only
-      const wantsIcon = rom.type === 'gba' && options.gbaIcons && !!rom.id
 
       try {
-        const needsCover = isFallbackMode || !(await fileExists(coverDir, bmpFilename))
-        const needsIcon = wantsIcon && (isFallbackMode || !(await fileExists(gbaIconDirHandle, bmpFilename)))
-        if (!needsCover && !needsIcon) {
+        if (!isFallbackMode && await fileExists(coverDir, bmpFilename)) {
           addLog(`Skipped: ${rom.name} (already exists)`, 'info')
           setStatus(prev => ({ ...prev, processed: prev.processed + 1, skipped: prev.skipped + 1 }))
           return
@@ -387,26 +378,18 @@ export default function App() {
           return
         }
 
-        const save = async (dir: FileSystemDirectoryHandle | null, folder: string, data: Uint8Array) => {
-          const path = `${folder}/${rom.type}/${bmpFilename}`
-          if (zip) {
-            zip.file(`_pico/${path}`, new Uint8Array(data))
-            addLog(`Added to ZIP: ${path}`, 'success')
-          } else if (dir) {
-            const fileHandle = await dir.getFileHandle(bmpFilename, { create: true })
-            const writable = await fileHandle.createWritable()
-            await writable.write(new Uint8Array(data))
-            await writable.close()
-            addLog(`Saved: ${path}`, 'success')
-          }
-        }
-
-        if (needsCover) {
-          const bmpData = await wasm.process_cover_image_async(imageData, dimensions.width, dimensions.height)
-          await save(coverDir, 'covers', bmpData)
-        }
-        if (needsIcon) {
-          await save(gbaIconDirHandle, 'icons', wasm.create_icon_image(imageData))
+        // Process with WASM
+        const bmpData = await wasm.process_cover_image_async(imageData, dimensions.width, dimensions.height)
+        const path = `covers/${rom.type}/${bmpFilename}`
+        if (zip) {
+          zip.file(`_pico/${path}`, new Uint8Array(bmpData))
+          addLog(`Added to ZIP: ${path}`, 'success')
+        } else if (coverDir) {
+          const fileHandle = await coverDir.getFileHandle(bmpFilename, { create: true })
+          const writable = await fileHandle.createWritable()
+          await writable.write(new Uint8Array(bmpData))
+          await writable.close()
+          addLog(`Saved: ${path}`, 'success')
         }
 
         setStatus(prev => ({ ...prev, processed: prev.processed + 1, saved: prev.saved + 1 }))

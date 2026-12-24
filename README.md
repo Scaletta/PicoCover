@@ -35,7 +35,6 @@
   - Optional GBA toggle – Choose whether to include GBA games in processing
   - Works with File System Access API (Chrome, Edge, Opera)
   - Alternative method for non-supported modern browsers (Firefox, Brave)
-  - Optional GBA icons (`_pico/icons/gba`), created from the covers
   - Uses a proxy to fetch and cache GameTDB images for faster, more reliable downloads
 - 🖥️ **GUI Mode** – Intuitive interface with automatic drive detection and tabbed view
   - Collapsible game lists (skipped/failed) for quick review
@@ -258,7 +257,7 @@ graph LR
 2. **📄 Extract** – Reads 4-byte game code from GBA header
 3. **🌐 Download** – Fetches from Cloudflare R2 bucket with curated covers (~980 covers currently available)
 4. **🖼️ Convert** – Same image processing pipeline as NDS
-5. **💾 Save** – Store to `_pico/covers/gba/<GAMECODE>.bmp`, and optionally a 32×32 icon to `_pico/icons/gba/<GAMECODE>.bmp`
+5. **💾 Save** – Store to `_pico/covers/gba/<GAMECODE>.bmp`
 
 **Note**: GBA support is currently **beta** and only available in the Web UI. The cover library is hosted on Cloudflare R2 and contains ~980 manually curated covers. Coverage is incomplete but continuously expanding.
 

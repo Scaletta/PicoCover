@@ -3,7 +3,6 @@ import RegionPicker from '../RegionPicker'
 
 export type CoverOptions = {
   includeGba: boolean
-  gbaIcons: boolean
   regions: string[]
 }
 
@@ -45,21 +44,13 @@ export default function WelcomeStep({ isSupported, options, onOptionsChange, onS
           <p className="text-blue-700 text-sm mb-3">
             Game Boy Advance cover support is still in beta. Most titles are available, but some may not have covers yet.
           </p>
-          <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
+          <div className="flex justify-center">
             <Checkbox
               isSelected={options.includeGba}
               onChange={(e) => onOptionsChange({ ...options, includeGba: e.target.checked })}
               className="text-blue-700"
             >
               <span className="text-blue-700 font-medium">Include GBA games</span>
-            </Checkbox>
-            <Checkbox
-              isSelected={options.includeGba && options.gbaIcons}
-              isDisabled={!options.includeGba}
-              onChange={(e) => onOptionsChange({ ...options, gbaIcons: e.target.checked })}
-              className="text-blue-700"
-            >
-              <span className="text-blue-700 font-medium">Create GBA icons from the covers</span>
             </Checkbox>
           </div>
         </CardBody>

@@ -1,4 +1,3 @@
-use pico_cover_core::custom_image::create_icon;
 use pico_cover_core::game::GameCode;
 use pico_cover_core::image_processing::ImageProcessor;
 use wasm_bindgen::prelude::*;
@@ -67,12 +66,6 @@ pub fn process_cover_image(
 ) -> std::result::Result<Vec<u8>, JsValue> {
     ImageProcessor::process_cover(image_data, width, height)
         .map_err(|e| JsValue::from_str(&format!("Failed to process image: {}", e)))
-}
-
-/// Convert an image to a 32×32 4bpp icon for Pico Launcher
-#[wasm_bindgen]
-pub fn create_icon_image(image_data: &[u8]) -> std::result::Result<Vec<u8>, JsValue> {
-    create_icon(image_data).map_err(|e| JsValue::from_str(&format!("Failed to create icon: {}", e)))
 }
 
 /// Helper function to yield to event loop for better concurrency
