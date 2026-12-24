@@ -195,6 +195,11 @@ describe('PicoCover Proxy Worker', () => {
 		expect(await (await get('/nds/SIBS')).text()).toBe('EN/SIBP.jpg');
 	});
 
+	it('uses the preferred language when falling back to another region', async () => {
+		mockCovers('EN/LNGP.jpg', 'FR/LNGP.jpg');
+		expect(await (await get('/nds/LNGS?regions=FR')).text()).toBe('FR/LNGP.jpg');
+	});
+
 	it('stays below the subrequest limit when nothing is found', async () => {
 		const requested = mockCovers();
 		const response = await get('/nds/NONE');

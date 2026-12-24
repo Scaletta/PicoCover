@@ -235,6 +235,9 @@ function regionOrder(gameId: string, preferred: string[]): string[] {
 	return [...new Set([...preferred, ...(native ? [native] : []), ...REGIONS])];
 }
 
+// Regions whose folders also hold covers for the common European game code (P)
+const EUROPEAN_REGIONS = ["EU", "FR", "DE", "IT", "ES", "NL", "PT"];
+
 /**
  * Codes of the same game in other regions, in region order.
  * The first three characters name the game, the fourth its region.
@@ -243,6 +246,7 @@ function siblingCovers(gameId: string, regions: string[]): { region: string; gam
 	return regions
 		.flatMap(region => Object.keys(NATIVE_REGION)
 			.filter(letter => NATIVE_REGION[letter] === region)
+			.concat(EUROPEAN_REGIONS.includes(region) ? ["P"] : [])
 			.map(letter => ({ region, gameId: gameId.slice(0, 3) + letter })))
 		.filter(sibling => sibling.gameId !== gameId);
 }

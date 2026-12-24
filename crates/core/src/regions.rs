@@ -27,17 +27,19 @@ fn native_region(code: &str) -> Option<&'static str> {
     })
 }
 
-/// Last letters of game codes sold in a region
+/// Last letters of game codes with covers in a region folder.
+/// The folders of European languages also hold covers for the common European code (P).
 fn code_letters(region: &str) -> &'static str {
     match region {
         "EN" => "PXYU",
         "US" => "E",
         "JA" => "J",
-        "FR" => "F",
-        "DE" => "D",
-        "IT" => "I",
-        "ES" => "S",
-        "NL" => "H",
+        "FR" => "FP",
+        "DE" => "DP",
+        "IT" => "IP",
+        "ES" => "SP",
+        "NL" => "HP",
+        "EU" | "PT" => "P",
         "KO" => "K",
         _ => "",
     }
@@ -112,7 +114,7 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            ["US/ABCE", "EN/ABCP", "EN/ABCX", "EN/ABCY", "EN/ABCU"]
+            ["ES/ABCP", "US/ABCE", "EN/ABCP", "EN/ABCX", "EN/ABCY", "EN/ABCU"]
         );
     }
 
