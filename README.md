@@ -35,14 +35,17 @@
   - Optional GBA toggle – Choose whether to include GBA games in processing
   - Works with File System Access API (Chrome, Edge, Opera)
   - Alternative method for non-supported modern browsers (Firefox, Brave)
+  - Optional GBA icons (`_pico/icons/gba`), created from the covers
   - Uses a proxy to fetch and cache GameTDB images for faster, more reliable downloads
 - 🖥️ **GUI Mode** – Intuitive interface with automatic drive detection and tabbed view
   - Collapsible game lists (skipped/failed) for quick review
   - Overwrite toggle
+  - **Custom covers** – Use your own images for romhacks, homebrew and ROMs of any system
 - ⌨️ **CLI Mode** – Full scriptable control for automation
 - 🔄 **Auto-update** – Built-in update checker with one-click updates
 - ♻️ **Auto-refresh** – Detects new drives without restarting
-- 🌍 **Multi-region support** – Tries EN, US, JA, EU, FR, DE, IT, ES, NL, PT until a cover is found
+- 🌍 **Multi-region support** – Tries your preferred regions, then the region of the game, then all others. If a game has no cover of its own, the cover of the same game from another region is used
+- 📋 **Log export** – Copy or save the log, including the games without a cover
 - 🚀 **Fast processing** – Parallel downloads with CPU-core adaptive threading
 - 📦 **Native packages** – DMG for macOS, DEB for Linux, EXE for Windows
 
@@ -176,9 +179,11 @@ Simply run the executable:
 4. 📊 **Real-time statistics** showing processed/saved/skipped/errors
 5. � **Tabbed view** – Switch between:
    - **📄 Output Log** – Color-coded logs with detailed per-file status (green for saved, yellow for skipped, red for errors)
-   - **📋 Game Lists** – Collapsible sections showing skipped and failed games for quick review
+   - **📋 Game Lists** – Collapsible sections showing skipped games and games without a cover, with the reason
 6. ⚡ **One-click processing** – just select drive and click Start
 7. ✅ **Overwrite option** – Checkbox to control whether to overwrite existing covers
+8. 🌍 **Preferred regions** – Click the regions in the order they should be tried
+9. 🎨 **Custom Cover** – Pick a ROM and an image to create `<selected-drive>/_pico/covers/user/<ROM file name>.bmp`, and optionally an icon in `_pico/icons/user/`. Pico Launcher prefers these over covers by game code
 
 **Auto-Update:**
 - The app automatically checks for updates on startup
@@ -205,7 +210,7 @@ pico_cover --cli --root /path/to/roms \
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--root` | Base folder or drive containing NDS ROMs | `.` |
-| `--regions` | Region codes to try (comma-separated) | `EN,US,JA,EU` |
+| `--regions` | Region codes to try first (comma-separated) | Region of the game |
 | `--url-templates` | Custom URL patterns (semicolon-separated) | GameTDB default |
 | `--overwrite` | Overwrite existing BMPs | `false` (skip) |
 | `--timeout-secs` | HTTP request timeout in seconds | `15` |
@@ -217,7 +222,7 @@ pico_cover --cli --root /path/to/roms \
 pico_cover --cli --root D:\ --overwrite
 
 # Custom regions priority
-pico_cover --cli --root /media/sdcard --regions JP,US,EN
+pico_cover --cli --root /media/sdcard --regions JA,US,EN
 
 # Use 4 threads for slower connections
 pico_cover --cli --root /media/sdcard --threads 4
@@ -239,7 +244,7 @@ graph LR
 
 1. **🔍 Scan** – Recursively finds all `.nds` files
 2. **📄 Extract** – Reads 4-byte game code from NDS header
-3. **🌐 Download** – Tries GameTDB URLs with each region until successful
+3. **🌐 Download** – Tries GameTDB URLs with each region until successful, then the codes of the same game in other regions
 4. **🖼️ Convert**:
    - Resize to 106×96 pixels (Lanczos3 filter)
    - Center on 128×96 black canvas (22px right padding for Pico Launcher UI)
@@ -253,7 +258,7 @@ graph LR
 2. **📄 Extract** – Reads 4-byte game code from GBA header
 3. **🌐 Download** – Fetches from Cloudflare R2 bucket with curated covers (~980 covers currently available)
 4. **🖼️ Convert** – Same image processing pipeline as NDS
-5. **💾 Save** – Store to `_pico/covers/gba/<GAMECODE>.bmp`
+5. **💾 Save** – Store to `_pico/covers/gba/<GAMECODE>.bmp`, and optionally a 32×32 icon to `_pico/icons/gba/<GAMECODE>.bmp`
 
 **Note**: GBA support is currently **beta** and only available in the Web UI. The cover library is hosted on Cloudflare R2 and contains ~980 manually curated covers. Coverage is incomplete but continuously expanding.
 
@@ -261,7 +266,7 @@ graph LR
 
 - ✅ Output directory is auto-created if missing
 - ✅ Errors are logged per-file; processing continues
-- ⚠️ GUI mode always overwrites; CLI respects `--overwrite` flag
+- ⚠️ Existing covers are kept unless the overwrite option (`--overwrite` in the CLI) is set
 - ⚠️ Files without valid game codes are skipped
 - ⚠️ Only works on Pico Launcher filesystem
 - 🧪 **GBA Beta (Web UI only)**: ~980 covers currently available from curated R2 bucket. Coverage is incomplete and continuously expanding.

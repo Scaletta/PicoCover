@@ -7,12 +7,13 @@ import logo from '../../../assets/github-banner.png'
 import WizardSteps from '../components/WizardSteps'
 import Footer from '../components/Footer'
 import LogPanel from '../components/LogPanel'
-import WelcomeStep from '../components/steps/WelcomeStep'
+import WelcomeStep, { type CoverOptions } from '../components/steps/WelcomeStep'
 import SelectStep from '../components/steps/SelectStep'
 import ScanStep from '../components/steps/ScanStep'
 import ProcessReadyStep from '../components/steps/ProcessReadyStep'
 import ProcessingStep from '../components/steps/ProcessingStep'
 import CompleteStep from '../components/steps/CompleteStep'
+import { downloadBlob } from '../lib/download'
 
 // WASM types
 type WasmModule = typeof PicoWasm
@@ -37,6 +38,15 @@ type ProcessingStatus = {
 
 type WizardStep = 'welcome' | 'select' | 'scan' | 'process' | 'complete'
 
+async function fileExists(dir: FileSystemDirectoryHandle | null, name: string): Promise<boolean> {
+  try {
+    await dir?.getFileHandle(name)
+    return !!dir
+  } catch {
+    return false
+  }
+}
+
 export default function App() {
   const [wasm, setWasm] = useState<WasmModule | null>(null)
   const [loading, setLoading] = useState(true)
@@ -48,7 +58,8 @@ export default function App() {
   const [dimensions] = useState({ width: 128, height: 96 })
   const [logs, setLogs] = useState<string[]>([])
   const [showLogs, setShowLogs] = useState(false)
-  const [includeGba, setIncludeGba] = useState(true)
+  const [options, setOptions] = useState<CoverOptions>({ includeGba: true, gbaIcons: false, regions: [] })
+  const { includeGba } = options
 
   useEffect(() => {
     document.documentElement.classList.add('dark')
@@ -317,6 +328,7 @@ export default function App() {
     let zip: JSZip | null = null
     let ndsDirHandle: FileSystemDirectoryHandle | null = null
     let gbaDirHandle: FileSystemDirectoryHandle | null = null
+    let gbaIconDirHandle: FileSystemDirectoryHandle | null = null
 
     if (isFallbackMode) {
       zip = new JSZip()
@@ -331,6 +343,10 @@ export default function App() {
         coversDir = await picoDir.getDirectoryHandle('covers', { create: true })
         ndsDirHandle = await coversDir.getDirectoryHandle('nds', { create: true })
         gbaDirHandle = await coversDir.getDirectoryHandle('gba', { create: true })
+        if (includeGba && options.gbaIcons) {
+          const iconsDir = await picoDir.getDirectoryHandle('icons', { create: true })
+          gbaIconDirHandle = await iconsDir.getDirectoryHandle('gba', { create: true })
+        }
       } catch (error) {
         addLog(`Error creating directories: ${error}`, 'error')
         setProcessing(false)
@@ -341,35 +357,23 @@ export default function App() {
     const maxConcurrent = 4
     const processRom = async (rom: RomFile) => {
       const bmpFilename = rom.id ? `${rom.id}.bmp` : rom.name.replace(/\.(nds|gba)$/i, '.bmp')
-      const targetDir = rom.type === 'nds' ? 'nds' : 'gba'
+      const coverDir = rom.type === 'nds' ? ndsDirHandle : gbaDirHandle
+      // The launcher finds these icons by game code only
+      const wantsIcon = rom.type === 'gba' && options.gbaIcons && !!rom.id
 
       try {
-        if (!isFallbackMode && rom.type === 'nds' && ndsDirHandle) {
-          // Check if BMP already exists for NDS
-          try {
-            await ndsDirHandle.getFileHandle(bmpFilename)
-            addLog(`Skipped: ${rom.name} (already exists)`, 'info')
-            setStatus(prev => ({ ...prev, processed: prev.processed + 1, skipped: prev.skipped + 1 }))
-            return
-          } catch {
-            // File doesn't exist, continue processing
-          }
-        } else if (!isFallbackMode && rom.type === 'gba' && gbaDirHandle) {
-          // Check if BMP already exists for GBA
-          try {
-            await gbaDirHandle.getFileHandle(bmpFilename)
-            addLog(`Skipped: ${rom.name} (already exists)`, 'info')
-            setStatus(prev => ({ ...prev, processed: prev.processed + 1, skipped: prev.skipped + 1 }))
-            return
-          } catch {
-            // File doesn't exist, continue processing
-          }
+        const needsCover = isFallbackMode || !(await fileExists(coverDir, bmpFilename))
+        const needsIcon = wantsIcon && (isFallbackMode || !(await fileExists(gbaIconDirHandle, bmpFilename)))
+        if (!needsCover && !needsIcon) {
+          addLog(`Skipped: ${rom.name} (already exists)`, 'info')
+          setStatus(prev => ({ ...prev, processed: prev.processed + 1, skipped: prev.skipped + 1 }))
+          return
         }
 
         // Download cover using WASM
         let imageData: Uint8Array | null = null
         try {
-          imageData = await wasm.download_cover(rom.id, rom.type)
+          imageData = await wasm.download_cover(rom.id, rom.type, options.regions.join(','))
           addLog(`Downloaded: ${rom.name} (${rom.id}) [${rom.type.toUpperCase()}]`, 'success')
         } catch (error) {
           addLog(`Failed: ${rom.name} (no cover found)`, 'error')
@@ -383,28 +387,26 @@ export default function App() {
           return
         }
 
-        // Process with WASM
-        const bmpData = await (wasm as any).process_cover_image_async(imageData, dimensions.width, dimensions.height)
+        const save = async (dir: FileSystemDirectoryHandle | null, folder: string, data: Uint8Array) => {
+          const path = `${folder}/${rom.type}/${bmpFilename}`
+          if (zip) {
+            zip.file(`_pico/${path}`, new Uint8Array(data))
+            addLog(`Added to ZIP: ${path}`, 'success')
+          } else if (dir) {
+            const fileHandle = await dir.getFileHandle(bmpFilename, { create: true })
+            const writable = await fileHandle.createWritable()
+            await writable.write(new Uint8Array(data))
+            await writable.close()
+            addLog(`Saved: ${path}`, 'success')
+          }
+        }
 
-        if (isFallbackMode && zip) {
-          zip.file(`_pico/covers/${targetDir}/${bmpFilename}`, new Uint8Array(bmpData))
-          addLog(`Added to ZIP: ${targetDir}/${bmpFilename}`, 'success')
-        } else if (!isFallbackMode && rom.type === 'nds' && ndsDirHandle) {
-          // Save BMP file for NDS
-          const fileHandle = await ndsDirHandle.getFileHandle(bmpFilename, { create: true })
-          const writable = await fileHandle.createWritable()
-          await writable.write(new Uint8Array(bmpData))
-          await writable.close()
-
-          addLog(`Saved: ${bmpFilename}`, 'success')
-        } else if (!isFallbackMode && rom.type === 'gba' && gbaDirHandle) {
-          // Save BMP file for GBA
-          const fileHandle = await gbaDirHandle.getFileHandle(bmpFilename, { create: true })
-          const writable = await fileHandle.createWritable()
-          await writable.write(new Uint8Array(bmpData))
-          await writable.close()
-
-          addLog(`Saved: ${bmpFilename}`, 'success')
+        if (needsCover) {
+          const bmpData = await wasm.process_cover_image_async(imageData, dimensions.width, dimensions.height)
+          await save(coverDir, 'covers', bmpData)
+        }
+        if (needsIcon) {
+          await save(gbaIconDirHandle, 'icons', wasm.create_icon_image(imageData))
         }
 
         setStatus(prev => ({ ...prev, processed: prev.processed + 1, saved: prev.saved + 1 }))
@@ -429,12 +431,7 @@ export default function App() {
     if (isFallbackMode && zip) {
       addLog('Generating ZIP file...', 'info')
       const zipBlob = await zip.generateAsync({ type: 'blob' })
-      const url = URL.createObjectURL(zipBlob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'pico_covers.zip'
-      link.click()
-      URL.revokeObjectURL(url)
+      downloadBlob(zipBlob, 'pico_covers.zip')
       addLog('ZIP download started', 'success')
     }
 
@@ -508,10 +505,9 @@ export default function App() {
             {currentStep === 'welcome' && (
               <WelcomeStep
                 isSupported={isSupported}
-                onStart={(gbaEnabled) => {
-                  setIncludeGba(gbaEnabled ?? true)
-                  setCurrentStep('select')
-                }}
+                options={options}
+                onOptionsChange={setOptions}
+                onStart={() => setCurrentStep('select')}
               />
             )}
 

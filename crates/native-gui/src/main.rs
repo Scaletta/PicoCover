@@ -20,12 +20,8 @@ struct Args {
     #[arg(long, default_value = ".")]
     root: PathBuf,
 
-    /// Region codes to try (order matters).
-    #[arg(
-        long,
-        value_delimiter = ',',
-        default_value = "EN,US,JA,EU,FR,DE,IT,ES,NL,PT"
-    )]
+    /// Region codes to try first (order matters). By default the game's own region comes first.
+    #[arg(long, value_delimiter = ',')]
     regions: Vec<String>,
 
     /// Output subdirectory relative to root.
@@ -60,6 +56,7 @@ struct Args {
 #[derive(Clone)]
 pub struct Config {
     pub root: PathBuf,
+    /// Regions to try before the automatic order
     pub regions: Vec<String>,
     pub url_templates: Vec<String>,
     pub overwrite: bool,
@@ -89,8 +86,8 @@ fn run_cli(args: Args) -> Result<()> {
     let logger = |msg: String| println!("{}", msg);
     let stats = processing::process_root(&config, logger)?;
     println!(
-        "Done. Processed={} Saved={} Skipped={} Errors={}",
-        stats.processed, stats.saved, stats.skipped, stats.errors
+        "Done. Processed={} Saved={} Skipped={} NotFound={} Errors={}",
+        stats.processed, stats.saved, stats.skipped, stats.not_found, stats.errors
     );
     Ok(())
 }
@@ -100,10 +97,30 @@ fn run_gui() -> Result<()> {
     if let Some(icon) = load_icon() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
-    let options = NativeOptions {
+    viewport = viewport.with_inner_size([860.0, 820.0]);
+
+    // Some Windows graphics drivers draw the panels but no text with OpenGL,
+    // so use Direct3D or Vulkan there and keep OpenGL only as the fallback.
+    #[cfg(windows)]
+    {
+        let options = NativeOptions {
+            viewport: viewport.clone(),
+            renderer: eframe::Renderer::Wgpu,
+            ..NativeOptions::default()
+        };
+        match start_window(options) {
+            Ok(()) => return Ok(()),
+            Err(err) => eprintln!("Falling back to OpenGL: {err}"),
+        }
+    }
+
+    start_window(NativeOptions {
         viewport,
         ..NativeOptions::default()
-    };
+    })
+}
+
+fn start_window(options: NativeOptions) -> Result<()> {
     eframe::run_native(
         "PicoCover",
         options,
@@ -113,6 +130,10 @@ fn run_gui() -> Result<()> {
 }
 
 fn load_icon() -> Option<egui::IconData> {
+    // The Dock shows this icon while the app runs, so it needs the margins of a macOS icon
+    #[cfg(target_os = "macos")]
+    let bytes = include_bytes!("../../../assets/icon-macos.png");
+    #[cfg(not(target_os = "macos"))]
     let bytes = include_bytes!("../../../assets/icon.png");
     let image = image::load_from_memory(bytes).ok()?.into_rgba8();
     let (width, height) = image.dimensions();

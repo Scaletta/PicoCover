@@ -1,14 +1,20 @@
 import { Button, Card, CardBody, Checkbox } from '@heroui/react'
-import { useState } from 'react'
+import RegionPicker from '../RegionPicker'
+
+export type CoverOptions = {
+  includeGba: boolean
+  gbaIcons: boolean
+  regions: string[]
+}
 
 type WelcomeStepProps = {
   isSupported: boolean
-  onStart: (includeGba?: boolean) => void
+  options: CoverOptions
+  onOptionsChange: (options: CoverOptions) => void
+  onStart: () => void
 }
 
-export default function WelcomeStep({ isSupported, onStart }: WelcomeStepProps) {
-  const [includeGba, setIncludeGba] = useState(true)
-
+export default function WelcomeStep({ isSupported, options, onOptionsChange, onStart }: WelcomeStepProps) {
   return (
     <div className="text-center space-y-6">
       <div className="text-6xl mb-4">🎮</div>
@@ -39,23 +45,36 @@ export default function WelcomeStep({ isSupported, onStart }: WelcomeStepProps) 
           <p className="text-blue-700 text-sm mb-3">
             Game Boy Advance cover support is still in beta. Most titles are available, but some may not have covers yet.
           </p>
-          <div className="flex justify-center">
+          <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             <Checkbox
-              isSelected={includeGba}
-              onChange={(e) => setIncludeGba(e.target.checked)}
+              isSelected={options.includeGba}
+              onChange={(e) => onOptionsChange({ ...options, includeGba: e.target.checked })}
               className="text-blue-700"
             >
               <span className="text-blue-700 font-medium">Include GBA games</span>
+            </Checkbox>
+            <Checkbox
+              isSelected={options.includeGba && options.gbaIcons}
+              isDisabled={!options.includeGba}
+              onChange={(e) => onOptionsChange({ ...options, gbaIcons: e.target.checked })}
+              className="text-blue-700"
+            >
+              <span className="text-blue-700 font-medium">Create GBA icons from the covers</span>
             </Checkbox>
           </div>
         </CardBody>
       </Card>
 
+      <RegionPicker
+        selected={options.regions}
+        onChange={(regions) => onOptionsChange({ ...options, regions })}
+      />
+
       <Button 
         size="lg"
         color="primary"
         className="bg-gradient-to-r from-blue-600 to-purple-600 text-white font-semibold px-8"
-        onClick={() => onStart(includeGba)}
+        onClick={() => onStart()}
       >
         Get Started →
       </Button>

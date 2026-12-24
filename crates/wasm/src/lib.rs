@@ -1,3 +1,4 @@
+use pico_cover_core::custom_image::create_icon;
 use pico_cover_core::game::GameCode;
 use pico_cover_core::image_processing::ImageProcessor;
 use wasm_bindgen::prelude::*;
@@ -68,6 +69,12 @@ pub fn process_cover_image(
         .map_err(|e| JsValue::from_str(&format!("Failed to process image: {}", e)))
 }
 
+/// Convert an image to a 32×32 4bpp icon for Pico Launcher
+#[wasm_bindgen]
+pub fn create_icon_image(image_data: &[u8]) -> std::result::Result<Vec<u8>, JsValue> {
+    create_icon(image_data).map_err(|e| JsValue::from_str(&format!("Failed to create icon: {}", e)))
+}
+
 /// Helper function to yield to event loop for better concurrency
 #[wasm_bindgen]
 pub async fn yield_to_event_loop() {
@@ -76,11 +83,13 @@ pub async fn yield_to_event_loop() {
     let _ = JsFuture::from(promise).await;
 }
 
-/// Download cover from PicoCover proxy
+/// Download cover from PicoCover proxy.
+/// `regions` is a comma-separated list of regions to try first; it may be empty.
 #[wasm_bindgen]
 pub async fn download_cover(
     game_code: String,
     platform: String,
+    regions: String,
 ) -> std::result::Result<Vec<u8>, JsValue> {
     let base_url = if let Some(window) = web_sys::window() {
         if let Ok(location) = window.location().origin() {
@@ -104,7 +113,10 @@ pub async fn download_cover(
         ));
     }
 
-    let url = format!("{}{}/{}", base_url, platform_lower, game_code);
+    let mut url = format!("{}{}/{}", base_url, platform_lower, game_code);
+    if !regions.is_empty() {
+        url.push_str(&format!("?regions={}", regions));
+    }
 
     if let Ok(response) = gloo_net::http::Request::get(&url).send().await {
         if response.ok() {

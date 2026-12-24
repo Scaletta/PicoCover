@@ -16,6 +16,24 @@ function mockImageFetchOk() {
 	);
 }
 
+/** Answer only the given GameTDB paths and return the list of requested paths */
+function mockCovers(...available: string[]): string[] {
+	const requested: string[] = [];
+	vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+		const path = String(input).replace('https://art.gametdb.com/ds/cover/', '');
+		requested.push(path);
+		return available.includes(path) ? new Response(path) : new Response('not found', { status: 404 });
+	});
+	return requested;
+}
+
+async function get(path: string): Promise<Response> {
+	const ctx = createExecutionContext();
+	const response = await worker.fetch(new IncomingRequest(`http://example.com${path}`), env, ctx);
+	await waitOnExecutionContext(ctx);
+	return response;
+}
+
 function mockImageFetchNotFound() {
 	vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('not found', { status: 404 }));
 }
@@ -148,6 +166,59 @@ describe('PicoCover Proxy Worker', () => {
 		const response2 = await worker.fetch(request2, env, ctx2);
 		await waitOnExecutionContext(ctx2);
 		expect(response2.headers.get('X-Cache')).toBe('HIT');
+	});
+
+	it('tries the region of the game first', async () => {
+		mockCovers('EN/RGNE.jpg', 'US/RGNE.jpg');
+		expect(await (await get('/nds/RGNE')).text()).toBe('US/RGNE.jpg');
+	});
+
+	it('tries preferred regions first and caches them separately', async () => {
+		mockCovers('EN/PRFP.jpg', 'FR/PRFP.jpg');
+		expect(await (await get('/nds/PRFP')).text()).toBe('EN/PRFP.jpg');
+		expect(await (await get('/nds/PRFP?regions=fr,DE')).text()).toBe('FR/PRFP.jpg');
+
+		const cached = await get('/nds/PRFP?regions=FR,DE');
+		expect(cached.headers.get('X-Cache')).toBe('HIT');
+		expect(await cached.text()).toBe('FR/PRFP.jpg');
+	});
+
+	it('ignores unknown regions', async () => {
+		const requested = mockCovers();
+		await get('/nds/UNKP?regions=../x,FR');
+		expect(requested[0]).toBe('FR/UNKP.jpg');
+		expect(requested.some((path) => path.includes('..'))).toBe(false);
+	});
+
+	it('falls back to the NDS cover of another region', async () => {
+		mockCovers('EN/SIBP.jpg');
+		expect(await (await get('/nds/SIBS')).text()).toBe('EN/SIBP.jpg');
+	});
+
+	it('uses the preferred language when falling back to another region', async () => {
+		mockCovers('EN/LNGP.jpg', 'FR/LNGP.jpg');
+		expect(await (await get('/nds/LNGS?regions=FR')).text()).toBe('FR/LNGP.jpg');
+	});
+
+	it('stays below the subrequest limit when nothing is found', async () => {
+		const requested = mockCovers();
+		const response = await get('/nds/NONE');
+		expect(response.status).toBe(404);
+		expect(requested.length).toBeLessThan(40);
+		expect(response.headers.get('Cache-Control')).toContain('max-age=3600');
+	});
+
+	it('falls back to the GBA cover of another region', async () => {
+		await env.GBA_COVERS.put('gba/U3IE.png', 'us cover');
+		await env.GBA_COVERS.put('U3IJ.jpg', 'japanese cover');
+
+		const response = await get('/gba/U3IP');
+		expect(response.headers.get('Content-Type')).toBe('image/png');
+		expect(await response.text()).toBe('us cover');
+
+		const preferred = await get('/gba/U3IP?regions=JA');
+		expect(preferred.headers.get('Content-Type')).toBe('image/jpeg');
+		expect(await preferred.text()).toBe('japanese cover');
 	});
 
 	it('returns stats from the analytics KV', async () => {
