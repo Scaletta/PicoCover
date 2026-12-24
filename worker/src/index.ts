@@ -5,12 +5,14 @@
  * - Fetches NDS covers from GameTDB API (supports EN, US, EU, JP regions)
  * - Fetches GBA covers from Cloudflare R2 (supports EN, US, EU, JP regions)
  * - Provides CORS headers for browser access from any origin
+ * - Falls back to the cover of the same game from another region
  * - Caches images in KV storage for 7 days
  * - Returns X-Cache header indicating HIT/MISS
  *
  * Routes:
  * - GET /nds/{gameid} - Fetch Nintendo DS cover from GameTDB API
  * - GET /gba/{gameid} - Fetch Game Boy Advance cover from Cloudflare R2
+ *   Both accept ?regions=FR,EN to try these regions first
  * - GET /stats - Get analytics stats
  *
  * Deploy: npm run deploy
@@ -19,8 +21,15 @@
  * @author Scaletta
  */
 
-const REGIONS = ["EN", "US", "EU", "JA", "FR", "DE", "IT", "ES", "NL", "PT"]; // Supported regions for GameTDB covers
+const REGIONS = ["EN", "US", "EU", "JA", "FR", "DE", "IT", "ES", "NL", "PT", "KO"]; // Supported regions for GameTDB covers
+
+// GameTDB region that matches the last letter of a game code
+const NATIVE_REGION: Record<string, string> = {
+	E: "US", J: "JA", P: "EN", X: "EN", Y: "EN", U: "EN", F: "FR", D: "DE", I: "IT", S: "ES", H: "NL", K: "KO"
+};
+
 const CACHE_TTL = 2628000; // 30 days in seconds
+const NOT_FOUND_TTL = 3600; // 1 hour in seconds, so that newly added covers show up soon
 const ANALYTICS_TTL = 2592000; // 30 days in seconds (unique user retention)
 
 const corsHeaders = {
@@ -68,8 +77,11 @@ export default {
 			return new Response(JSON.stringify({ error: "Invalid gameId. Must be exactly 4 characters." }), { status: 400, headers: jsonHeaders });
 		}
 
-		// Create cache key with platform prefix
-		const cacheKey = `${platform}:${gameId}`;
+		const preferredRegions = parseRegions(url.searchParams.get("regions"));
+		const regions = regionOrder(gameId, preferredRegions);
+
+		// Create cache key with platform prefix; a preferred order can lead to a different cover
+		const cacheKey = [platform, gameId, ...preferredRegions].join(":");
 
 		// Try KV cache first
 		if (env.IMAGE_CACHE) {
@@ -92,32 +104,24 @@ export default {
 		let result: ArrayBuffer | null = null;
 		
 		if (platform === "nds") {
-			result = await fetchCoverFromGameTdb(gameId, platform);
+			result = await fetchCoverFromGameTdb(gameId, platform, regions);
 		} else if (platform === "gba") {
 			// Try R2 bucket first
 			if (env.GBA_COVERS) {
 				try {
-					// Try multiple extensions since covers might be .png or .jpg
-					const extensions = ['.png', '.jpg', '.jpeg'];
-					for (const ext of extensions) {
-						// Try both with and without gba/ prefix
-						const paths = [`${gameId}${ext}`, `gba/${gameId}${ext}`];
-						for (const path of paths) {
-							const r2Object = await env.GBA_COVERS.get(path);
-							if (r2Object) {
-								console.log(`R2 hit for ${path}`);
-								const buffer = await r2Object.arrayBuffer();
-								trackDownload(request, env, ctx);
-								return new Response(buffer, {
-									headers: {
-										"Content-Type": `image/${ext === '.png' ? 'png' : 'jpeg'}`,
-										"Cache-Control": `public, max-age=${CACHE_TTL}`,
-										"X-Cache": "R2",
-										...corsHeaders
-									}
-								});
+					const cover = await findGbaCover(env.GBA_COVERS, gameId, regions);
+					if (cover) {
+						console.log(`R2 hit for ${cover.key}`);
+						const buffer = await cover.arrayBuffer();
+						trackDownload(request, env, ctx);
+						return new Response(buffer, {
+							headers: {
+								"Content-Type": `image/${cover.key.endsWith(".png") ? "png" : "jpeg"}`,
+								"Cache-Control": `public, max-age=${CACHE_TTL}`,
+								"X-Cache": "R2",
+								...corsHeaders
 							}
-						}
+						});
 					}
 				} catch (error) {
 					console.error(`R2 lookup failed for ${gameId}:`, error);
@@ -146,7 +150,7 @@ export default {
 
 		return new Response(
 			JSON.stringify({ error: `Cover not found for ${platform.toUpperCase()} game`, gameId, platform }),
-			{ status: 404, headers: jsonHeaders }
+			{ status: 404, headers: { ...jsonHeaders, "Cache-Control": `public, max-age=${NOT_FOUND_TTL}` } }
 		);
 	},
 } satisfies ExportedHandler<Env>;
@@ -219,11 +223,39 @@ async function fetchCoverFromScreenScraper(gameId: string, platform: string, env
 } 
 	*/
 
-async function fetchCoverFromGameTdb(gameId: string, platform: string): Promise<ArrayBuffer | null> {
-	const platformPath = platform === "nds" ? "ds" : "gba";
+/** Known regions from a comma-separated list, without duplicates */
+function parseRegions(value: string | null): string[] {
+	const requested = (value ?? "").toUpperCase().split(",").map(region => region.trim());
+	return [...new Set(requested)].filter(region => REGIONS.includes(region));
+}
 
-	for (const region of REGIONS) {
-		const target = `https://art.gametdb.com/${platformPath}/cover/${region}/${gameId}.jpg`;
+/** The preferred regions, then the region of the game itself, then all others */
+function regionOrder(gameId: string, preferred: string[]): string[] {
+	const native = NATIVE_REGION[gameId[3]];
+	return [...new Set([...preferred, ...(native ? [native] : []), ...REGIONS])];
+}
+
+/**
+ * Codes of the same game in other regions, in region order.
+ * The first three characters name the game, the fourth its region.
+ */
+function siblingCovers(gameId: string, regions: string[]): { region: string; gameId: string }[] {
+	return regions
+		.flatMap(region => Object.keys(NATIVE_REGION)
+			.filter(letter => NATIVE_REGION[letter] === region)
+			.map(letter => ({ region, gameId: gameId.slice(0, 3) + letter })))
+		.filter(sibling => sibling.gameId !== gameId);
+}
+
+async function fetchCoverFromGameTdb(gameId: string, platform: string, regions: string[]): Promise<ArrayBuffer | null> {
+	const platformPath = platform === "nds" ? "ds" : "gba";
+	const candidates = [
+		...regions.map(region => ({ region, gameId })),
+		...siblingCovers(gameId, regions)
+	];
+
+	for (const candidate of candidates) {
+		const target = `https://art.gametdb.com/${platformPath}/cover/${candidate.region}/${candidate.gameId}.jpg`;
 		const res = await fetch(target);
 
 		if (res.ok) {
@@ -232,6 +264,26 @@ async function fetchCoverFromGameTdb(gameId: string, platform: string): Promise<
 	}
 
 	return null;
+}
+
+/** Find the cover of a game in the bucket, or else the cover of the same game from another region */
+async function findGbaCover(bucket: R2Bucket, gameId: string, regions: string[]): Promise<R2ObjectBody | null> {
+	// Covers might be .png or .jpg, with or without the gba/ prefix
+	const extensions = [".png", ".jpg", ".jpeg"];
+	const paths = (code: string) => extensions.flatMap(ext => [`${code}${ext}`, `gba/${code}${ext}`]);
+
+	for (const path of paths(gameId)) {
+		const cover = await bucket.get(path);
+		if (cover) return cover;
+	}
+
+	const game = gameId.slice(0, 3);
+	const listings = await Promise.all([game, `gba/${game}`].map(prefix => bucket.list({ prefix })));
+	const available = new Set(listings.flatMap(listing => listing.objects.map(object => object.key)));
+	const match = siblingCovers(gameId, regions)
+		.flatMap(sibling => paths(sibling.gameId))
+		.find(path => available.has(path));
+	return match ? bucket.get(match) : null;
 }
 
 async function handleStats(request: Request, env: Env): Promise<Response> {
